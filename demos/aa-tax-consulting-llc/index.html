@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Digital Clocks — Time Zones</title>
+  <style>
+    :root{--bg:#0f1724;--card:#111827;--muted:#9ca3af;--accent:#4f46e5}
+    body{font-family:system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial; margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center; background:linear-gradient(180deg,#071029 0%, #071a2a 100%); color:#e6eef8}
+    .wrap{max-width:980px;width:100%;padding:32px}
+    h1{margin:0 0 18px;font-size:20px}
+    p.lead{margin:0 0 18px;color:var(--muted)}
+    .controls{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:18px}
+    select,input,button{background:#0b1220;border:1px solid rgba(255,255,255,0.04);color:inherit;padding:10px 12px;border-radius:8px}
+    button{cursor:pointer;background:linear-gradient(90deg,var(--accent),#06b6d4);border:none;color:white}
+    .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}
+    .card{background:rgba(255,255,255,0.03);padding:14px;border-radius:12px;backdrop-filter:blur(6px);box-shadow:0 6px 18px rgba(2,6,23,0.6)}
+    .tz{display:flex;align-items:center;justify-content:space-between}
+    .label{display:flex;flex-direction:column}
+    .name{font-weight:600}
+    .offset{font-size:12px;color:var(--muted)}
+    .time{font-family:SFMono-Regular,Menlo,monospace;font-size:20px;margin-top:10px}
+    .small{font-size:12px;color:var(--muted)}
+    footer{margin-top:18px;color:var(--muted);font-size:13px}
+    @media (max-width:600px){body{padding:20px}} 
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Digital Clock — Multiple Time Zones</h1>
+    <p class="lead">Displays current time in multiple time zones. Add zones from the dropdown or remove ones you don't need. Times update every second.</p>
+
+    <div class="controls">
+      <select id="tz-select" aria-label="Choose a timezone"></select>
+      <button id="add-btn">Add timezone</button>
+      <input id="search" placeholder="Search timezones (e.g. London, Tokyo)" />
+    </div>
+
+    <div id="grid" class="grid" aria-live="polite"></div>
+
+    <footer>Local time syncs with your device clock. Uses the browser Intl API — no data leaves your browser.</footer>
+  </div>
+
+  <script>
+    // Predefined popular time zones. You can extend this list.
+    const TIMEZONES = [
+      'UTC',
+      'America/New_York',
+      'America/Chicago',
+      'America/Denver',
+      'America/Los_Angeles',
+      'Europe/London',
+      'Europe/Berlin',
+      'Europe/Paris',
+      'Asia/Seoul',
+      'Asia/Tokyo',
+      'Asia/Shanghai',
+      'Asia/Kolkata',
+      'Australia/Sydney',
+      'Pacific/Auckland'
+    ];
+
+    const tzSelect = document.getElementById('tz-select');
+    const addBtn = document.getElementById('add-btn');
+    const grid = document.getElementById('grid');
+    const search = document.getElementById('search');
+
+    // Keep track of added zones to avoid duplicates
+    const added = new Set();
+
+    function populateSelect(filter = ''){
+      tzSelect.innerHTML = '';
+      const list = Intl.supportedValuesOf ? Intl.supportedValuesOf('timeZone') : TIMEZONES;
+      const zones = list.filter(z => {
+        if (!filter) return true;
+        return z.toLowerCase().includes(filter.toLowerCase());
+      });
+      // If the browser doesn't support Intl.supportedValuesOf, fall back to TIMEZONES
+      const source = zones.length ? zones : TIMEZONES.filter(z => z.toLowerCase().includes(filter.toLowerCase()));
+      source.forEach(z => {
+        const opt = document.createElement('option');
+        opt.value = z;
+        opt.textContent = z.replace('_',' ');
+        tzSelect.appendChild(opt);
+      });
+    }
+
+    function formatTimeForZone(date, timeZone){
+      // Show HH:MM:SS and a short date
+      const time = new Intl.DateTimeFormat(undefined, {hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false,timeZone}).format(date);
+      const dateStr = new Intl.DateTimeFormat(undefined, {year:'numeric',month:'short',day:'2-digit',timeZone}).format(date);
+      return {time, dateStr};
+    }
+
+    function getOffsetString(timeZone){
+      try{
+        const dtf = new Intl.DateTimeFormat('en-US', {timeZone, timeZoneName:'short'});
+        const parts = dtf.formatToParts(new Date());
+        const tzName = parts.find(p=>p.type==='timeZoneName');
+        if(tzName) return tzName.value;
+      }catch(e){/*ignore*/}
+      return '';
+    }
+
+    function createCard(timeZone){
+      const card = document.createElement('div');
+      card.className = 'card';
+      card.dataset.timezone = timeZone;
+
+      const header = document.createElement('div');
+      header.className = 'tz';
+
+      const label = document.createElement('div');
+      label.className = 'label';
+      const name = document.createElement('div');
+      name.className = 'name';
+      name.textContent = timeZone.replace('_',' ');
+      const offset = document.createElement('div');
+      offset.className = 'offset small';
+      offset.textContent = getOffsetString(timeZone);
+      label.appendChild(name);
+      label.appendChild(offset);
+
+      const removeBtn = document.createElement('button');
+      removeBtn.textContent = 'Remove';
+      removeBtn.addEventListener('click', ()=>{
+        added.delete(timeZone);
+        card.remove();
+      });
+
+      header.appendChild(label);
+      header.appendChild(removeBtn);
+
+      const timeEl = document.createElement('div');
+      timeEl.className = 'time';
+      timeEl.setAttribute('aria-label','time display');
+
+      const dateEl = document.createElement('div');
+      dateEl.className = 'small';
+
+      card.appendChild(header);
+      card.appendChild(timeEl);
+      card.appendChild(dateEl);
+
+      grid.appendChild(card);
+      return {card, timeEl, dateEl};
+    }
+
+    function updateAll(){
+      const now = new Date();
+      document.querySelectorAll('.card').forEach(card => {
+        const tz = card.dataset.timezone;
+        const {time, dateStr} = formatTimeForZone(now, tz);
+        const timeEl = card.querySelector('.time');
+        const dateEl = card.querySelector('.small');
+        timeEl.textContent = time;
+        dateEl.textContent = dateStr;
+      });
+    }
+
+    // Add timezone if not already added
+    function addTimezone(tz){
+      if(!tz) return;
+      if(added.has(tz)) return;
+      try{
+        // Test validity
+        new Intl.DateTimeFormat(undefined, {timeZone: tz}).format();
+      }catch(e){
+        alert('Invalid timezone: ' + tz);
+        return;
+      }
+      createCard(tz);
+      added.add(tz);
+      updateAll();
+    }
+
+    // Initialize
+    populateSelect();
+
+    // Add some sensible defaults
+    ['UTC','America/New_York','Europe/London','Asia/Tokyo'].forEach(addTimezone);
+
+    // Tick every second, but align to system clock so seconds change exactly on the second
+    function startTicker(){
+      updateAll();
+      const now = Date.now();
+      const delay = 1000 - (now % 1000);
+      setTimeout(()=>{
+        updateAll();
+        setInterval(updateAll,1000);
+      },delay);
+    }
+    startTicker();
+
+    addBtn.addEventListener('click', ()=>{
+      const tz = tzSelect.value;
+      addTimezone(tz);
+    });
+
+    // Live search as user types
+    let inputTimer = null;
+    search.addEventListener('input', (e)=>{
+      clearTimeout(inputTimer);
+      inputTimer = setTimeout(()=>{
+        populateSelect(e.target.value.trim());
+      },150);
+    });
+
+    // Allow pressing Enter to add selected timezone
+    tzSelect.addEventListener('keydown', (e)=>{
+      if(e.key === 'Enter'){
+        addTimezone(tzSelect.value);
+      }
+    });
+
+    // Make cards keyboard accessible: add remove on double click too
+    grid.addEventListener('dblclick', (e)=>{
+      const card = e.target.closest('.card');
+      if(card){
+        const tz = card.dataset.timezone;
+        if(confirm('Remove ' + tz + '?')){
+          added.delete(tz);
+          card.remove();
+        }
+      }
+    });
+
+    // Save/restore list in localStorage
+    const STORAGE_KEY = 'multi-tz-clocks-v1';
+    function saveState(){
+      try{
+        const arr = Array.from(added);
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(arr));
+      }catch(e){/*ignore*/}
+    }
+    function restoreState(){
+      try{
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if(!raw) return false;
+        const arr = JSON.parse(raw);
+        if(Array.isArray(arr) && arr.length){
+          // clear defaults
+          document.querySelectorAll('.card').forEach(c=>c.remove());
+          added.clear();
+          arr.forEach(tz=>addTimezone(tz));
+          return true;
+        }
+      }catch(e){/*ignore*/}
+      return false;
+    }
+    // Save whenever a timezone is added/removed
+    const observer = new MutationObserver(()=>saveState());
+    observer.observe(grid, {childList:true, subtree:false});
+
+    // Try restore, fallback to defaults already added
+    restoreState();
+
+  </script>
+</body>
+</html>
